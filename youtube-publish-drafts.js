@@ -14,9 +14,7 @@
     // -----------------------------------------------------------------
     // ~ SORT PLAYLIST CONFIG
     // -----------------------------------------------------------------
-    const SORTING_KEY = (one, other) => {
-        return one.name.localeCompare(other.name, undefined, {numeric: true, sensitivity: 'base'});
-    };
+    const SORTING_COMPAREFN = undefined;
     // END OF CONFIG (not safe to edit stuff below)
     // -----------------------------------------------------------------
 
@@ -250,8 +248,8 @@
     const SORTING_MENU_BUTTON_SELECTOR = 'button';
     const SORTING_ITEM_MENU_SELECTOR = 'tp-yt-paper-listbox#items';
     const SORTING_ITEM_MENU_ITEM_SELECTOR = 'ytd-menu-service-item-renderer';
-    const MOVE_TO_TOP_INDEX = 4;
-    const MOVE_TO_BOTTOM_INDEX = 5;
+    const MOVE_TO_TOP_INDEX = 5;
+    const MOVE_TO_BOTTOM_INDEX = 6;
 
     class SortingDialog {
         constructor(raw) {
@@ -305,8 +303,7 @@
         debugLog('sorting playlist');
         const videos = await playlistVideos();
         debugLog(`found ${videos.length} videos`);
-        videos.sort(SORTING_KEY);
-        const videoNames = videos.map((v) => v.name);
+        const videoNames = videos.map((v) => v.name).sort(SORTING_COMPAREFN);
 
         let index = 1;
         for (let name of videoNames) {
