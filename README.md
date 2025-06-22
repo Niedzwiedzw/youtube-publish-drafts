@@ -1,22 +1,23 @@
-# youtube-publish-drafts
-
-## help
-to get help join our discord server https://discord.gg/xj6JxW8k
-
-## support development of this project
+## Support Continued Development of This Project
+[PayPal.me/JoelKalich](paypal.me/JoelKalich)
+## Support the Original Creator
 ```
 BTC: bc1qksrtrwkhq043h56rsh9d4zdnmk0d43tm4m6xux
 ```
 
-## about
-Publish all your draft videos without clicking by using javascript
+## About
+Publish all your draft videos and sort your playlists alphabetically without clicking
 ![quick demo](youtube-publisher-demo.gif)
 
-## how it would be used
-if you were to do that, (which I'm pretty sure is against YouTube's terms of use, so don't do that), you'd:
-1. go to YouTube Studio's "Content"  page
-2. press f12
-3. paste the entire content of youtube-publish-drafts.js file
-4. wait
+## How One Might Use This
+If you were to do that (which I'm pretty sure is against YouTube's terms of use, so don't do that) you'd:
+1. Edit the script file to meet your needs
+2. Go to the applicable page
+  a. YouTube Studio Content page for Publishing Drafts
+  b. YouTube playlist page for sorting or removing duplicates from playlists - eg [https://www.youtube.com/playlist?list=PL3bEYn02Mtba_7KLn1pZpAYulTgFow0GH](https://www.youtube.com/playlist?list=PL3bEYn02Mtba_7KLn1pZpAYulTgFow0GH)
+3. Press f12
+4. Go to the Console tab
+5. Paste the entire contents of the applicable js file
+6. Wait
 
-It should work as of 26.12.2020.
+Scripts should work as of last commit.
