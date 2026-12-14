@@ -4,13 +4,13 @@
     // -----------------------------------------------------------------
     // ~ GLOBAL CONFIG
     // -----------------------------------------------------------------
-    const MODE = 'publish_drafts'; // 'publish_drafts' / 'sort_playlist';
+    const MODE = 'publish_drafts'; // 'publish_drafts' / 'sort_playlist'; edits only draft rows on this page
     const DEBUG_MODE = true; // true / false, enable for more context
     // -----------------------------------------------------------------
     // ~ PUBLISH CONFIG
     // -----------------------------------------------------------------
-    const MADE_FOR_KIDS = false; // true / false;
-    const VISIBILITY = 'Public'; // 'Public' / 'Private' / 'Unlisted'
+    const MADE_FOR_KIDS = false; // true / false; this also changes each draft's audience setting
+    const VISIBILITY = 'Unlisted'; // 'Public' / 'Private' / 'Unlisted'
     // -----------------------------------------------------------------
     // ~ SORT PLAYLIST CONFIG
     // -----------------------------------------------------------------
@@ -22,14 +22,13 @@
 
     // Art by Joan G. Stark
     // .'"'.        ___,,,___        .'``.
-    // : (\  `."'"```         ```"'"-'  /) ;
+    // : (\  `."""         """'  /) ;
     //  :  \                         `./  .'
     //   `.                            :.'
     //     /        _         _        \
     //    |         0}       {0         |
     //    |         /         \         |
     //    |        /           \        |
-    //    |       /             \       |
     //     \     |      .-.      |     /
     //      `.   | . . /   \ . . |   .'
     //        `-._\.'.(     ).'./_.-'
@@ -37,20 +36,20 @@
     //              `. --'-- .'
     //                `-...-'
 
-
-
     // ----------------------------------
-    // COMMON  STUFF
-    // ---------------------------------
+    // COMMON STUFF
+    // ----------------------------------
     const TIMEOUT_STEP_MS = 20;
     const DEFAULT_ELEMENT_TIMEOUT_MS = 10000;
+
     function debugLog(...args) {
         if (!DEBUG_MODE) {
             return;
         }
         console.debug(...args);
     }
-    const sleep = (ms) => new Promise((resolve, _) => setTimeout(resolve, ms));
+
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
     async function waitForElement(selector, baseEl, timeoutMs) {
         if (timeoutMs === undefined) {
@@ -72,10 +71,16 @@
         return null;
     }
 
+    function isVisible(element) {
+        return !!(element && element.isConnected && element.getClientRects().length &&
+            getComputedStyle(element).visibility !== 'hidden' &&
+            element.getAttribute('aria-hidden') !== 'true');
+    }
+
     function click(element) {
-        const event = document.createEvent('MouseEvents');
-        event.initMouseEvent('mousedown', true, false, window, 0, 0, 0, 0, 0, false, false, false, false, 0, null);
-        element.dispatchEvent(event);
+        if (!element || typeof element.click !== 'function') {
+            throw new Error('A YouTube Studio control was not found. Stop and check the current page.');
+        }
         element.click();
         debugLog(element, 'clicked');
     }
@@ -83,12 +88,6 @@
     // ----------------------------------
     // PUBLISH STUFF
     // ----------------------------------
-    const VISIBILITY_PUBLISH_ORDER = {
-        'Private': 0,
-        'Unlisted': 1,
-        'Public': 2,
-    };
-
     // SELECTORS
     // ---------
     const VIDEO_ROW_SELECTOR = 'ytcp-video-row';
@@ -99,9 +98,19 @@
     const VISIBILITY_STEPPER_SELECTOR = '#step-badge-3';
     const VISIBILITY_PAPER_BUTTONS_SELECTOR = 'tp-yt-paper-radio-group';
     const SAVE_BUTTON_SELECTOR = '#done-button';
-    const SUCCESS_ELEMENT_SELECTOR = 'ytcp-video-thumbnail-with-info';
-    const DIALOG_SELECTOR = 'ytcp-dialog.ytcp-video-share-dialog > tp-yt-paper-dialog:nth-child(1)';
-    const DIALOG_CLOSE_BUTTON_SELECTOR = 'tp-yt-iron-icon';
+    const DIALOG_SELECTOR =
+        'ytcp-dialog.ytcp-video-share-dialog > tp-yt-paper-dialog, ' +
+        'ytcp-video-share-dialog tp-yt-paper-dialog, ' +
+        'ytcp-video-share-dialog, ytcp-dialog.ytcp-video-share-dialog';
+    const DIALOG_CLOSE_BUTTON_SELECTOR =
+        '#close-button, [aria-label="Close"], [title="Close"], ' +
+        'ytcp-icon-button[icon="close"], tp-yt-paper-icon-button[icon="close"]';
+
+    function visibleShareDialog() {
+        const candidates = [...document.querySelectorAll(DIALOG_SELECTOR)];
+        return candidates.find((el) => el.matches('tp-yt-paper-dialog') && isVisible(el)) ||
+            candidates.find(isVisible) || null;
+    }
 
     class SuccessDialog {
         constructor(raw) {
@@ -109,12 +118,22 @@
         }
 
         async closeDialogButton() {
-            return await waitForElement(DIALOG_CLOSE_BUTTON_SELECTOR, this.raw);
+            const candidate = await waitForElement(DIALOG_CLOSE_BUTTON_SELECTOR, this.raw, 3000);
+            return candidate && (candidate.closest(
+                'ytcp-icon-button, tp-yt-paper-icon-button, ytcp-button, button'
+            ) || candidate);
         }
 
         async close() {
-            click(await this.closeDialogButton());
-            await sleep(50);
+            const button = await this.closeDialogButton();
+            if (!button) {
+                throw new Error('Video saved, but the share dialog has no recognizable Close button. Close it manually before continuing.');
+            }
+            click(button);
+            await sleep(200);
+            if (isVisible(this.raw)) {
+                throw new Error('Video saved, but the share dialog did not close. Close it manually before continuing.');
+            }
             debugLog('closed');
         }
     }
@@ -130,8 +149,17 @@
 
         async visibilityRadioButton() {
             const group = await this.radioButtonGroup();
-            const value = VISIBILITY_PUBLISH_ORDER[VISIBILITY];
-            return [...group.querySelectorAll(RADIO_BUTTON_SELECTOR)][value];
+            if (!group) throw new Error('Visibility options were not found. No video was saved.');
+            const buttons = [...group.querySelectorAll(RADIO_BUTTON_SELECTOR)];
+            const matches = buttons.filter((button) => {
+                const label = [button.getAttribute('aria-label'), button.getAttribute('name'),
+                    button.textContent].filter(Boolean).join(' ');
+                return label.toLowerCase().includes(VISIBILITY.toLowerCase());
+            });
+            if (matches.length !== 1) {
+                throw new Error(`Could not uniquely identify the ${VISIBILITY} option. No video was saved.`);
+            }
+            return matches[0];
         }
 
         async setVisibility() {
@@ -143,19 +171,33 @@
         async saveButton() {
             return await waitForElement(SAVE_BUTTON_SELECTOR, this.raw);
         }
-        async isSaved() {
-            await waitForElement(SUCCESS_ELEMENT_SELECTOR, document);
+
+        async waitForSaveResult() {
+            const deadline = Date.now() + 30000;
+            while (Date.now() < deadline) {
+                const dialog = visibleShareDialog();
+                if (dialog) return dialog;
+
+                // YouTube does not always show a share dialog. A dismissed upload
+                // editor is the other observable success outcome.
+                if (!isVisible(this.raw)) {
+                    await sleep(300); // Allow a delayed share dialog to appear.
+                    return visibleShareDialog();
+                }
+                await sleep(100);
+            }
+            throw new Error('Save was not confirmed within 30 seconds. Check this video in YouTube Studio before rerunning.');
         }
-        async dialog() {
-            return await waitForElement(DIALOG_SELECTOR);
-        }
+
         async save() {
-            click(await this.saveButton());
-            await this.isSaved();
+            const button = await this.saveButton();
+            if (!isVisible(this.raw)) {
+                throw new Error('The upload editor is not visible. Save was not attempted.');
+            }
+            click(button);
+            const dialogElement = await this.waitForSaveResult();
             debugLog('saved');
-            const dialogElement = await this.dialog();
-            const success = new SuccessDialog(dialogElement);
-            return success;
+            return dialogElement ? new SuccessDialog(dialogElement) : null;
         }
     }
 
@@ -210,7 +252,6 @@
         }
     }
 
-
     function allVideos() {
         return [...document.querySelectorAll(VIDEO_ROW_SELECTOR)].map((el) => new VideoRow(el));
     }
@@ -230,16 +271,15 @@
         debugLog(`found ${videos.length} videos`);
         debugLog('starting in 1000ms');
         await sleep(1000);
+
         for (let video of videos) {
             const draft = await video.openDraft();
-            debugLog({
-                draft
-            });
+            debugLog({draft});
             await draft.selectMadeForKids();
             const visibility = await draft.goToVisibility();
             await visibility.setVisibility();
             const dialog = await visibility.save();
-            await dialog.close();
+            if (dialog) await dialog.close();
             await sleep(100);
         }
     }
@@ -259,7 +299,7 @@
         }
 
         async anyMenuItem() {
-            const item =  await waitForElement(SORTING_ITEM_MENU_ITEM_SELECTOR, this.raw);
+            const item = await waitForElement(SORTING_ITEM_MENU_ITEM_SELECTOR, this.raw);
             if (item === null) {
                 throw new Error("could not locate any menu item");
             }
@@ -278,13 +318,16 @@
             click(this.menuItems()[MOVE_TO_BOTTOM_INDEX]);
         }
     }
+
     class PlaylistVideo {
         constructor(raw) {
             this.raw = raw;
         }
+
         get name() {
             return this.raw.querySelector('#video-title').textContent;
         }
+
         async dialog() {
             return this.raw.querySelector(SORTING_MENU_BUTTON_SELECTOR);
         }
@@ -295,12 +338,13 @@
             await dialog.anyMenuItem();
             return dialog;
         }
-
     }
+
     async function playlistVideos() {
         return [...document.querySelectorAll('ytd-playlist-video-renderer')]
             .map((el) => new PlaylistVideo(el));
     }
+
     async function sortPlaylist() {
         debugLog('sorting playlist');
         const videos = await playlistVideos();
@@ -317,18 +361,16 @@
             await sleep(1000);
             index += 1;
         }
-
     }
-
 
     // ----------------------------------
     // ENTRY POINT
     // ----------------------------------
-    ({
+    const run = ({
         'publish_drafts': publishDrafts,
         'sort_playlist': sortPlaylist,
-    })[MODE]();
+    })[MODE];
 
-
+    if (!run) throw new Error(`Unknown mode: ${MODE}`);
+    run().catch((error) => console.error('Bulk edit stopped:', error));
 })();
-
